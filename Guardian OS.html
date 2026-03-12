@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Guardian OS | Total Security Command</title>
+    <style>
+        :root { 
+            --primary: #0f172a; --accent: #38bdf8; --bg: #020617; --card: #1e293b; 
+            --text: #f8fafc; --motion: #22c55e; --danger: #ef4444; --stealth: #a855f7; 
+        }
+        body { margin: 0; font-family: 'Courier New', monospace; background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; transition: 0.4s; }
+        
+        /* Sidebar Navigation */
+        .sidebar { width: 280px; border-right: 1px solid #334155; padding: 20px; display: flex; flex-direction: column; background: #010409; z-index: 10; }
+        .sidebar h2 { font-size: 1.4rem; color: var(--accent); margin: 0; letter-spacing: 3px; border-bottom: 2px solid var(--accent); padding-bottom: 10px; }
+        .status-box { font-size: 0.7rem; margin: 15px 0; padding: 10px; border: 1px solid #334155; background: rgba(255,255,255,0.02); }
+        
+        /* Log System */
+        .log-container { flex: 1; font-size: 0.75rem; color: #94a3b8; overflow-y: auto; margin-top: 10px; border-top: 1px solid #334155; padding-top: 10px; }
+        .log-entry { margin-bottom: 6px; border-left: 2px solid var(--accent); padding-left: 8px; animation: slideIn 0.3s ease-out; }
+        @keyframes slideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+
+        /* Main Viewport */
+        .main { flex: 1; padding: 20px; display: flex; flex-direction: column; gap: 15px; position: relative; }
+        .camera-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; flex: 1; }
+        
+        /* Camera Feed Styling */
+        .cam-box { position: relative; background: #000; border: 1px solid #334155; border-radius: 4px; overflow: hidden; transition: 0.3s ease; }
+        .cam-box video, .cam-box img { width: 100%; height: 100%; object-fit: cover; opacity: 0.75; filter: contrast(1.1) brightness(0.9); }
+        
+        /* Feature Overlays */
+        .overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; padding: 10px; box-sizing: border-box; background: linear-gradient(rgba(18,16,16,0) 50%, rgba(0,0,0,0.1) 50%); background-size: 100% 4px; }
+        .cam-id { color: #0f0; font-size: 0.7rem; text-shadow: 1px 1px #000; font-weight: bold; }
+        .rec-dot { display: inline-block; width: 7px; height: 7px; background: var(--danger); border-radius: 50%; margin-right: 5px; animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0; } }
+
+        /* Face Scanner */
+        .face-scanner { position: absolute; top: 25%; left: 30%; width: 40%; height: 45%; border: 1px solid var(--motion); box-shadow: 0 0 15px rgba(34, 197, 94, 0.3); display: none; pointer-events: none; }
+        .scanning .face-scanner { display: block; animation: scannerPulse 2s infinite; }
+        @keyframes scannerPulse { 0%, 100% { border-color: var(--motion); } 50% { border-color: transparent; } }
+
+        /* Motion Alert */
+        .motion-alert { border: 2px solid var(--motion) !important; box-shadow: inset 0 0 30px rgba(34, 197, 94, 0.2); }
+        
+        /* Night Vision Toggle */
+        .night-vision .cam-box video, .night-vision .cam-box img { filter: sepia(100%) hue-rotate(80deg) brightness(1.3) contrast(1.2); }
+        .night-vision .overlay { background: radial-gradient(circle, transparent 20%, rgba(0, 40, 0, 0.5) 100%); }
+
+        /* Panic & Stealth Controls */
+        .panic-active { background: #450a0a !important; }
+        .panic-btn { background: var(--danger); color: white; border: none; padding: 12px; border-radius: 4px; font-weight: bold; cursor: pointer; width: 100%; margin-bottom: 10px; transition: 0.2s; }
+        .panic-btn:hover { background: #ff0000; transform: scale(1.02); }
+        .stealth-mode-active { border-color: var(--stealth) !important; color: var(--stealth) !important; }
+
+        /* Control Bar */
+        .control-bar { background: var(--card); padding: 15px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; border: 1px solid #334155; }
+        .btn-group { display: flex; gap: 8px; }
+        .btn { padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; font-family: inherit; font-weight: bold; font-size: 0.75rem; background: #334155; color: white; transition: 0.2s; }
+        .btn:hover { filter: brightness(1.2); }
+        .btn-blue { background: var(--accent); color: var(--primary); }
+
+        /* Lockout Screen */
+        #lockout-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.98); z-index: 1000; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+        .keypad { display: grid; grid-template-columns: repeat(3, 70px); gap: 10px; margin-top: 25px; }
+        .key { height: 60px; background: #1e293b; color: white; border: 1px solid #334155; border-radius: 8px; font-size: 1.2rem; cursor: pointer; }
+        .key:active { background: var(--accent); color: var(--primary); }
+    </style>
+</head>
+<body id="guardian-body">
+
+<nav class="sidebar">
+    <h2>GUARDIAN</h2>
+    <div class="status-box">
+        <div id="status-text">SYSTEM: ARMED</div>
+        <div id="silent-tag" style="color:var(--stealth); font-size: 0.6rem; display:none; margin-top:5px;">[STEALTH MODE ACTIVE]</div>
+    </div>
+
+    <button class="panic-btn" onclick="triggerPanic()">PANIC BUTTON</button>
+    <button class="btn" id="stealth-btn" onclick="toggleStealth()">ENABLE SILENT ALARM</button>
+
+    <div class="log-container" id="logs">
+        <div class="log-entry">SYSTEM ONLINE: v4.8.2</div>
+    </div>
+
+    <div style="margin-top: auto; padding-top: 15px; border-top: 1px solid #334155;">
+        <div style="color: var(--accent); font-size: 1.2rem; font-weight: bold;" id="clock">00:00:00</div>
+        <div style="font-size: 0.6rem; color: #64748b; margin-top: 5px;">LOCATION: SECTOR_7G</div>
+    </div>
+</nav>
+
+<main class="main">
+    <div class="camera-grid">
+        <div class="cam-box" id="cam-0">
+            <video id="webcam" autoplay playsinline muted></video>
+            <div class="face-scanner"></div>
+            <div class="overlay"><div class="cam-id"><span class="rec-dot"></span>CAM_01: ENTRY_HALL</div></div>
+        </div>
+        <div class="cam-box" id="cam-1">
+            <img src="https://images.unsplash.com">
+            <div class="overlay"><div class="cam-id"><span class="rec-dot"></span>CAM_02: WAREHOUSE</div></div>
+        </div>
+        <div class="cam-box" id="cam-2">
+            <img src="https://images.unsplash.com">
+            <div class="overlay"><div class="cam-id"><span class="rec-dot"></span>CAM_03: PERIMETER</div></div>
+        </div>
+        <div class="cam-box" id="cam-3">
+            <img src="https://images.unsplash.com">
+            <div class="overlay"><div class="cam-id"><span class="rec-dot"></span>CAM_04: SERVER_RM</div></div>
+        </div>
+    </div>
+
+    <div class="control-bar">
+        <div class="btn-group">
+            <button class="btn" onclick="toggleNightVision()">NIGHT VISION</button>
+            <button class="btn" onclick="toggleFaceID()">FACE ID</button>
+            <button class="btn" onclick="testMotion()">TEST SENSOR</button>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center;">
+            <input type="time" id="alarm-time" style="background:#020617; color:white; border:1px solid #334155; padding:6px; border-radius:4px;">
+            <button class="btn btn-blue" onclick="setAlarm()">SET TIMER</button>
+        </div>
+    </div>
+</main>
+
+<!-- SECURITY LOCKOUT OVERLAY -->
+<div id="lockout-overlay">
+    <h1 id="alert-title" style="color:var(--danger); letter-spacing:10px; margin-bottom: 0;">ALARM TRIGGERED</h1>
+    <p id="alert-subtitle" style="color: #64748b; margin-bottom: 20px;">AUTHORITIES NOTIFIED - ENTER PIN TO STAND DOWN</p>
+    <div id="pin-dots" style="font-size: 2.5rem; letter-spacing: 15px; color: white;">----</div>
+    <div class="keypad">
+        <button class="key" onclick="press(1)">1</button><button class="key" onclick="press(2)">2</button><button class="key" onclick="press(3)">3</button>
+        <button class="key" onclick="press(4)">4</button><button class="key" onclick="press(5)">5</button><button class="key" onclick="press(6)">6</button>
+        <button class="key" onclick="press(7)">7</button><button class="key" onclick="press(8)">8</button><button class="key" onclick="press(9)">9</button>
+        <button class="key" style="color:var(--danger)" onclick="clearPin()">C</button>
+        <button class="key" onclick="press(0)">0</button>
+        <button class="key" style="color:var(--accent)" onclick="checkPin()">OK</button>
+    </div>
+</div>
+
+<audio id="siren" loop src="https://actions.google.com"></audio>
+
+<script>
+    const CORRECT_PIN = "1234";
+    let alarmTime = null, isStealth = false, pinBuffer = "";
+    const siren = document.getElementById('siren');
+
+    // 1. Initialise Webcam
+    navigator.mediaDevices.getUserMedia({ video: true })
+        .then(stream => document.getElementById('webcam').srcObject = stream)
+        .catch(() => log("ERR: CAM_01 HARDWARE FAILURE"));
+
+    // 2. Main Clock Loop
+    setInterval(() => {
+        const now = new Date().toLocaleTimeString('en-GB', { hour12: false });
+        document.getElementById('clock').innerText = now;
+        if (alarmTime && now.startsWith(alarmTime)) executeAlarm();
+    }, 1000);
+
+    // 3. Security Functions
+    function toggleStealth() {
+        isStealth = !isStealth;
+        document.getElementById('stealth-btn').classList.toggle('stealth-mode-active');
+        document.getElementById('silent-tag').style.display = isStealth ? 'block' : 'none';
+        log(isStealth ? "SILENT ALARM PROTOCOL: ENGAGED" : "SILENT ALARM PROTOCOL: OFFLINE");
+    }
+
+    function triggerPanic() {
+        log("CRITICAL: PANIC BUTTON MANUALLY TRIGGERED");
+        document.getElementById('guardian-body').classList.add('panic-active');
+        executeAlarm();
+    }
+
+    function executeAlarm() {
+        if (isStealth) {
+            log("SILENT ALERT: DISPATCHING AUTHORITIES");
+        } else {
+            siren.play();
+            document.getElementById('lockout-overlay').style.display = "flex";
+        }
+    }
+
+    // 4. PIN Logic
+    function press(n) { if(pinBuffer.length < 4) { pinBuffer += n; updatePinUI(); } }
+    function clearPin() { pinBuffer = ""; updatePinUI(); }
+    function updatePinUI() { document.getElementById('pin-dots').innerText = "*".repeat(pinBuffer.length) || "----"; }
+    function checkPin() {
+        if (pinBuffer === CORRECT_PIN) {
+            siren.pause();
+            location.reload();
+        } else {
+            log("SECURITY WARNING: INVALID PIN DISARM ATTEMPT");
+            clearPin();
+        }
+    }
+
+    // 5. Utility Functions
+    function toggleNightVision() { document.body.classList.toggle('night-vision'); log("ENV: NIGHT VISION TOGGLED"); }
+    function toggleFaceID() { document.getElementById('cam-0').classList.toggle('scanning'); log("BIO: FACE ID SCANNING..."); }
+    function setAlarm() { alarmTime = document.getElementById('alarm-time').value; log(`SYS: TIMER SET FOR ${alarmTime}`); }
+    function testMotion() {
+        const id = Math.floor(Math.random() * 4);
+        const cam = document.getElementById(`cam-${id}`);
+        cam.classList.add('motion-alert');
+        log(`EVENT: MOTION DETECTED ON CAM_0${id+1}`);
+        setTimeout(() => cam.classList.remove('motion-alert'), 3000);
+    }
+
+    function log(msg) {
+        const l = document.getElementById('logs');
+        const entry = document.createElement('div');
+        entry.className = 'log-entry';
+        entry.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        l.prepend(entry);
+    }
+</script>
+</body>
+</html>

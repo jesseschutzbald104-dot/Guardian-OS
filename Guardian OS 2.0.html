@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+    <meta charset="UTF-8">
+    <title>Guardian OS | SELF-DESTRUCT ENABLED</title>
+    <style>
+        :root { 
+            --primary: #0f172a; --accent: #38bdf8; --bg: #020617; --card: #1e293b; 
+            --text: #f8fafc; --motion: #22c55e; --danger: #ef4444; 
+        }
+        body { margin: 0; font-family: 'Courier New', monospace; background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+        
+        .sidebar { width: 280px; border-right: 1px solid #334155; padding: 20px; display: flex; flex-direction: column; background: #010409; z-index: 10; }
+        .main { flex: 1; padding: 20px; display: flex; flex-direction: column; gap: 15px; position: relative; }
+        
+        .camera-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; flex: 1; }
+        .cam-box { position: relative; background: #000; border: 1px solid #334155; border-radius: 4px; overflow: hidden; }
+        .cam-box video, .cam-box img { width: 100%; height: 100%; object-fit: cover; opacity: 0.6; }
+
+        .log-container { flex: 1; font-size: 0.7rem; color: #64748b; overflow-y: auto; border-top: 1px solid #334155; padding-top: 10px; margin-bottom: 10px; }
+        .log-entry { margin-bottom: 4px; border-left: 2px solid var(--accent); padding-left: 8px; }
+
+        .btn { padding: 12px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; background: #334155; color: white; margin-bottom: 8px; width: 100%; font-size: 0.7rem; }
+        .panic-btn { background: var(--danger); }
+        
+        /* Lockdown & Self-Destruct Overlays */
+        #lockdown-ui, #destruct-ui { 
+            display: none; position: fixed; inset: 0; z-index: 9999; 
+            flex-direction: column; justify-content: center; align-items: center; text-align: center;
+        }
+        #lockdown-ui { background: rgba(69, 10, 10, 0.98); }
+        #destruct-ui { background: #000; color: var(--danger); }
+
+        .destruct-timer { font-size: 8rem; font-weight: bold; margin: 20px; }
+        .attempt-box { color: var(--danger); font-size: 0.8rem; margin-top: 10px; letter-spacing: 2px; }
+    </style>
+</head>
+<body id="guardian-body">
+
+<nav class="sidebar">
+    <div onclick="heartbeat()" style="cursor:pointer; border:1px solid var(--accent); padding:10px; text-align:center; margin-bottom:15px;">
+        <h2 style="margin:0; color:var(--accent); font-size: 1.2rem;">GUARDIAN OS</h2>
+        <div id="timer-display" style="font-size:1.4rem; font-weight:bold;">30s</div>
+    </div>
+
+    <button class="btn panic-btn" onclick="triggerLockdown('MANUAL_PANIC')">ENGAGE LOCKDOWN</button>
+    <button class="btn" style="background:var(--motion); color:#000" onclick="exportLogs()">EXPORT LOGS</button>
+    <button class="btn" style="background:#444" onclick="clearEvidence()">WIPE EVIDENCE</button>
+    
+    <div class="log-container" id="logs">
+        <div class="log-entry">AUTO-PURGE: ENABLED</div>
+    </div>
+
+    <div style="margin-top: auto; font-size: 0.8rem; color: var(--accent);" id="clock">00:00:00</div>
+</nav>
+
+<main class="main" id="main-portal">
+    <div class="camera-grid">
+        <div class="cam-box"><video id="webcam" autoplay playsinline muted></video></div>
+        <div class="cam-box"><img src="https://images.unsplash.com"></div>
+        <div class="cam-box"><img src="https://images.unsplash.com"></div>
+        <div class="cam-box"><img src="https://images.unsplash.com"></div>
+    </div>
+</main>
+
+<div id="lockdown-ui">
+    <h1 style="color:var(--danger); margin:0;">LOCKDOWN ACTIVE</h1>
+    <div id="pin-display" style="font-size: 3rem; color:var(--danger); letter-spacing:10px; margin:20px 0;">----</div>
+    <div class="attempt-box" id="attempt-info">ATTEMPTS REMAINING: 3</div>
+</div>
+
+<div id="destruct-ui">
+    <h1 style="letter-spacing:10px;">SYSTEM SELF-DESTRUCT</h1>
+    <p>UNAUTHORISED ACCESS DETECTED - PURGING DATA</p>
+    <div class="destruct-timer" id="sd-timer">10</div>
+    <p>ENTER MASTER PIN TO ABORT</p>
+</div>
+
+<audio id="siren" loop src="https://actions.google.com"></audio>
+
+<script>
+    let timeLeft = 30, isLocked = false, isDestruct = false, pinBuffer = "", attempts = 3;
+    let logHistory = [];
+    const siren = document.getElementById('siren');
+
+    navigator.mediaDevices.getUserMedia({ video: true }).then(s => document.getElementById('webcam').srcObject = s);
+
+    setInterval(() => {
+        document.getElementById('clock').innerText = new Date().toLocaleTimeString();
+        if(isLocked && !isDestruct) return;
+        if(!isLocked) {
+            timeLeft--;
+            document.getElementById('timer-display').innerText = timeLeft + "s";
+            if(timeLeft <= 0) triggerLockdown('INACTIVITY');
+        }
+    }, 1000);
+
+    function heartbeat() { if(!isLocked) timeLeft = 30; }
+
+    function log(msg) {
+        const entry = document.createElement('div');
+        entry.className = 'log-entry';
+        entry.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        document.getElementById('logs').prepend(entry);
+    }
+
+    function triggerLockdown(reason) {
+        isLocked = true;
+        document.getElementById('lockdown-ui').style.display = "flex";
+        siren.play();
+        window.addEventListener('keydown', handleKey);
+    }
+
+    function handleKey(e) {
+        if(!isLocked) return;
+        if(e.key >= 0 && e.key <= 9 && pinBuffer.length < 4) {
+            pinBuffer += e.key;
+            document.getElementById('pin-display').innerText = "*".repeat(pinBuffer.length);
+        } else if(e.key === "Enter") {
+            if(pinBuffer === "1234") {
+                location.reload();
+            } else {
+                attempts--;
+                document.getElementById('attempt-info').innerText = `ATTEMPTS REMAINING: ${attempts}`;
+                pinBuffer = "";
+                document.getElementById('pin-display').innerText = "----";
+                if(attempts <= 0) startSelfDestruct();
+            }
+        }
+    }
+
+    function startSelfDestruct() {
+        isDestruct = true;
+        document.getElementById('lockdown-ui').style.display = "none";
+        document.getElementById('destruct-ui').style.display = "flex";
+        let count = 10;
+        const sdInt = setInterval(() => {
+            count--;
+            document.getElementById('sd-timer').innerText = count;
+            if(count <= 0) {
+                clearInterval(sdInt);
+                executeWipe();
+            }
+            if(!isLocked) clearInterval(sdInt); // If disarmed
+        }, 1000);
+    }
+
+    function executeWipe() {
+        document.getElementById('destruct-ui').innerHTML = "<h1>SYSTEM PURGED</h1><p>ALL DATA CORRUPTED. SESSION ENDED.</p>";
+        document.getElementById('main-portal').innerHTML = "";
+        document.getElementById('logs').innerHTML = "";
+        const stream = document.getElementById('webcam').srcObject;
+        if(stream) stream.getTracks().forEach(track => track.stop());
+    }
+
+    function clearEvidence() {
+        if(prompt("PIN:") === "1234") { document.getElementById('logs').innerHTML = ""; alert("Wiped."); }
+    }
+
+    function exportLogs() {
+        alert("Log Exporting...");
+    }
+</script>
+</body>
+</html>

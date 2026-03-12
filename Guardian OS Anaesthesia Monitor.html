@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+    <meta charset="UTF-8">
+    <title>Guardian OS Anaesthesia Monitor | OR_SUITE_04</title>
+    <style>
+        :root { 
+            --primary: #000000; --text: #ffffff; --bg: #0a0a0a;
+            --ecg: #00ff00; --spo2: #00ffff; --co2: #ffff00; --gas: #ff00ff;
+            --danger: #ff0000; --sidebar: #1a1a1a;
+        }
+        body { margin: 0; font-family: 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+        
+        /* Sidebar: Anaesthesia Record */
+        .sidebar { width: 320px; background: var(--sidebar); border-right: 1px solid #333; padding: 15px; display: flex; flex-direction: column; z-index: 100; }
+        .patient-tag { font-size: 0.8rem; background: #333; padding: 10px; border-radius: 4px; margin-bottom: 20px; border-left: 4px solid var(--ecg); }
+        
+        /* WHO Time-Out Overlay */
+        #timeout-overlay { 
+            position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 1000; 
+            display: flex; flex-direction: column; justify-content: center; align-items: center; 
+        }
+        .timeout-card { background: #fff; color: #000; width: 500px; padding: 30px; border-radius: 8px; }
+        .check-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; cursor: pointer; }
+        .checkbox { width: 20px; height: 20px; border: 2px solid #000; border-radius: 3px; }
+        .checked { background: #000; }
+
+        /* Main Monitor Layout */
+        .monitor-main { flex: 1; display: grid; grid-template-columns: 3fr 1fr; gap: 5px; padding: 5px; }
+        .waveforms { display: flex; flex-direction: column; gap: 10px; padding: 10px; }
+        .wave-row { height: 100px; position: relative; border-bottom: 1px solid #222; }
+        .wave-label { position: absolute; top: 0; left: 0; font-size: 0.7rem; font-weight: bold; }
+        
+        /* Parameters Sidebar */
+        .params { display: flex; flex-direction: column; gap: 5px; }
+        .param-box { background: #111; padding: 10px; border-radius: 4px; display: flex; flex-direction: column; justify-content: center; }
+        .param-label { font-size: 0.7rem; color: #aaa; }
+        .param-value { font-size: 2.5rem; font-weight: bold; line-height: 1; }
+
+        /* Gas Monitoring */
+        .gas-panel { margin-top: auto; padding: 10px; background: #111; border-top: 2px solid var(--gas); }
+        .gas-row { display: flex; justify-content: space-between; font-size: 0.9rem; margin-bottom: 5px; }
+        
+        .alarm-active { animation: alarm-flash 0.5s infinite alternate; }
+        @keyframes alarm-flash { from { background: #000; } to { background: #400; } }
+        canvas { width: 100%; height: 100%; }
+    </style>
+</head>
+<body id="monitor-body">
+
+<!-- WHO SURGICAL SAFETY TIME-OUT -->
+<div id="timeout-overlay">
+    <div class="timeout-card">
+        <h2 style="margin-top:0; border-bottom: 2px solid #000;">WHO TIME-OUT PROTOCOL</h2>
+        <p style="font-size: 0.8rem; color: #666;">ALL TEAM MEMBERS MUST VERBALISE CONFIRMATION</p>
+        <div class="check-row" onclick="check(this)"><div class="checkbox"></div> Confirm Patient Identity & Site</div>
+        <div class="check-row" onclick="check(this)"><div class="checkbox"></div> Confirm Procedure & Consent</div>
+        <div class="check-row" onclick="check(this)"><div class="checkbox"></div> Anaesthesia Machine Checked</div>
+        <div class="check-row" onclick="check(this)"><div class="checkbox"></div> Risk of Significant Blood Loss?</div>
+        <div class="check-row" onclick="check(this)"><div class="checkbox"></div> Antibiotic Prophylaxis Given?</div>
+        <button id="start-btn" disabled style="width:100%; padding:15px; background:#ccc; border:none; font-weight:bold; cursor:not-allowed;" onclick="startTimeOut()">COMMENCE MONITORING</button>
+    </div>
+</div>
+
+<nav class="sidebar">
+    <div class="patient-tag">
+        <strong>DOE, John</strong> (64M)<br>
+        Procedure: Laparoscopic Cholecystectomy<br>
+        ASA: III | Status: Induction
+    </div>
+    
+    <div style="font-size: 0.7rem; color: #888; margin-bottom: 5px;">ANAESTHETIC LOG</div>
+    <div id="logs" style="flex:1; font-size: 0.65rem; color: #0f0; overflow-y: auto;">
+        <div>[08:00] Propofol 200mg IV</div>
+        <div>[08:02] Rocuronium 50mg IV</div>
+    </div>
+
+    <div class="gas-panel">
+        <div class="gas-row"><span>SEVO %</span><span style="color:var(--gas)" id="sevo-val">2.1</span></div>
+        <div class="gas-row"><span>FiO2 %</span><span style="color:var(--spo2)">45</span></div>
+        <div class="gas-row"><span>MAC</span><span style="color:white">1.0</span></div>
+    </div>
+</nav>
+
+<main class="monitor-main">
+    <div class="waveforms">
+        <div class="wave-row" style="color:var(--ecg)"><span class="wave-label">ECG II (mV)</span><canvas id="ecgWave"></canvas></div>
+        <div class="wave-row" style="color:var(--spo2)"><span class="wave-label">SpO2 Pleth</span><canvas id="spo2Wave"></canvas></div>
+        <div class="wave-row" style="color:var(--co2)"><span class="wave-label">Capnography (EtCO2)</span><canvas id="co2Wave"></canvas></div>
+    </div>
+    
+    <div class="params">
+        <div class="param-box"><span class="param-label">HR</span><span class="param-value" id="hr" style="color:var(--ecg)">72</span></div>
+        <div class="param-box"><span class="param-label">SpO2</span><span class="param-value" id="spo2" style="color:var(--spo2)">99</span></div>
+        <div class="param-box"><span class="param-label">EtCO2</span><span class="param-value" id="etco2" style="color:var(--co2)">38</span></div>
+        <div class="param-box"><span class="param-label">NIBP</span><span class="param-value" style="color:white">115/75</span><small style="font-size:0.6rem">(88)</small></div>
+    </div>
+</main>
+
+<script>
+    let active = false;
+    const checks = document.querySelectorAll('.checkbox');
+    
+    function check(el) {
+        el.querySelector('.checkbox').classList.toggle('checked');
+        const allChecked = Array.from(checks).every(c => c.classList.contains('checked'));
+        const btn = document.getElementById('start-btn');
+        btn.disabled = !allChecked;
+        btn.style.background = allChecked ? "#22c55e" : "#ccc";
+        btn.style.cursor = allChecked ? "pointer" : "not-allowed";
+    }
+
+    function startTimeOut() {
+        document.getElementById('timeout-overlay').style.display = "none";
+        active = true;
+        initWaves();
+    }
+
+    // Waveform Simulation
+    function initWaves() {
+        const canvases = ['ecgWave', 'spo2Wave', 'co2Wave'];
+        canvases.forEach(id => {
+            const canvas = document.getElementById(id);
+            const ctx = canvas.getContext('2d');
+            let x = 0;
+            
+            function animate() {
+                if(!active) return;
+                ctx.fillStyle = 'rgba(10, 10, 10, 0.05)';
+                ctx.fillRect(x, 0, 5, canvas.height);
+                
+                ctx.beginPath();
+                ctx.strokeStyle = getComputedStyle(canvas.parentElement).color;
+                ctx.lineWidth = 2;
+                
+                // Simple oscillating logic for simulation
+                let y = 0;
+                if(id === 'ecgWave') y = 50 + Math.sin(x*0.2) * 20 + (Math.random() * 5);
+                if(id === 'spo2Wave') y = 50 + Math.sin(x*0.1) * 15;
+                if(id === 'co2Wave') y = x % 100 < 60 ? 20 : 80; // Square-ish wave for capno
+
+                ctx.moveTo(x, y);
+                x = (x + 1) % canvas.width;
+                ctx.lineTo(x, y);
+                ctx.stroke();
+                
+                requestAnimationFrame(animate);
+            }
+            animate();
+        });
+    }
+
+    // Dynamic Parameter Update
+    setInterval(() => {
+        if(!active) return;
+        document.getElementById('hr').innerText = Math.floor(Math.random() * (75-68) + 68);
+        document.getElementById('etco2').innerText = Math.floor(Math.random() * (40-36) + 36);
+        document.getElementById('sevo-val').innerText = (2.0 + Math.random()*0.2).toFixed(1);
+    }, 2000);
+</script>
+</body>
+</html>

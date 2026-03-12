@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+    <meta charset="UTF-8">
+    <title>Guardian OS TCC | OPERATOR_7G | SECURE_NODE</title>
+    <style>
+        :root { 
+            --primary: #05070a; --accent: #f59e0b; --military: #65a30d; 
+            --card: #111827; --text: #d1d5db; --danger: #dc2626; --hud: rgba(101, 163, 13, 0.1);
+        }
+        body { margin: 0; font-family: 'Consolas', 'Courier New', monospace; background: var(--primary); color: var(--text); display: flex; height: 100vh; overflow: hidden; border: 2px solid #1f2937; box-sizing: border-box; }
+        
+        /* Tactical Sidebar */
+        .sidebar { width: 300px; border-right: 1px solid #374151; padding: 15px; display: flex; flex-direction: column; background: #080a0f; }
+        .op-tag { font-size: 1.1rem; color: var(--military); border-left: 4px solid var(--military); padding-left: 10px; margin-bottom: 20px; letter-spacing: 2px; }
+        
+        .defcon-box { background: #000; border: 1px solid #374151; padding: 10px; text-align: center; margin-bottom: 15px; }
+        .defcon-level { font-size: 1.5rem; font-weight: bold; color: var(--danger); animation: blink 1.5s infinite; }
+        
+        .nav-item { padding: 10px; margin-bottom: 5px; border: 1px solid #1f2937; background: #111827; color: #9ca3af; cursor: pointer; font-size: 0.8rem; text-align: left; transition: 0.2s; }
+        .nav-item:hover { border-color: var(--military); color: var(--military); }
+        .nav-active { border-color: var(--military); background: var(--hud); color: var(--military); }
+
+        /* Main Theatre View */
+        .main { flex: 1; padding: 15px; display: grid; grid-template-rows: auto 1fr auto; gap: 15px; background: url('https://www.transparenttextures.com'); }
+        .sat-header { display: flex; justify-content: space-between; align-items: center; background: rgba(17, 24, 39, 0.9); border: 1px solid #374151; padding: 8px 15px; font-size: 0.8rem; }
+        
+        /* Sensor Feeds */
+        .theatre-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 15px; overflow: hidden; }
+        .recon-feeds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .feed-box { position: relative; background: #000; border: 1px solid #374151; overflow: hidden; }
+        .feed-box video, .feed-box img { width: 100%; height: 100%; object-fit: cover; opacity: 0.6; filter: grayscale(1) brightness(0.8) contrast(1.2); }
+        
+        /* Scanline HUD Overlay */
+        .hud-overlay { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(rgba(101, 163, 13, 0) 50%, rgba(101, 163, 13, 0.05) 50.1%); background-size: 100% 4px; border: 1px solid rgba(101, 163, 13, 0.2); }
+        .coords { position: absolute; bottom: 5px; left: 5px; font-size: 0.6rem; color: var(--military); }
+
+        /* Comms & Target Data */
+        .intel-panel { background: rgba(17, 24, 39, 0.9); border: 1px solid #374151; padding: 15px; display: flex; flex-direction: column; gap: 10px; }
+        .target-input { background: #000; color: var(--accent); border: 1px solid #374151; padding: 8px; font-family: inherit; font-size: 0.8rem; }
+        
+        /* Emergency Overlays */
+        #zero-overlay { 
+            display: none; position: fixed; inset: 0; background: #000; 
+            z-index: 9999; flex-direction: column; justify-content: center; align-items: center; 
+        }
+        .zero-box { border: 2px solid var(--danger); padding: 40px; text-align: center; }
+        
+        @keyframes blink { 50% { opacity: 0.3; } }
+        .log-stream { font-size: 0.65rem; height: 120px; overflow-y: auto; color: #6b7280; border-top: 1px solid #374151; padding-top: 10px; }
+    </style>
+</head>
+<body id="tcc-body" onclick="heartbeat()">
+
+<nav class="sidebar">
+    <div class="op-tag">NODE: 7-GOLF</div>
+    
+    <div class="defcon-box">
+        <small>CURRENT THREAT LEVEL</small>
+        <div class="defcon-level">DEFCON 2</div>
+    </div>
+
+    <button class="nav-item nav-active">SR-71 RECON FEED</button>
+    <button class="nav-item">UAV OPERATIONAL MAP</button>
+    <button class="nav-item">SIGINT STREAM</button>
+    
+    <button class="nav-item" style="background:var(--danger); color:white; margin-top: 15px; font-weight:bold;" onclick="engageZero()">PROTOCOL: ZERO</button>
+    
+    <div class="log-stream" id="logs">
+        <div>[SEC] UPLINK ESTABLISHED...</div>
+    </div>
+    
+    <div id="idle-timer" style="font-size: 0.7rem; color: var(--danger); margin-top: auto; padding: 10px 0;">WATCHDOG: 30s</div>
+</nav>
+
+<main class="main">
+    <div class="sat-header">
+        <div>SIGNAL: <span style="color:var(--military)">98.2% (SATCOM_4)</span></div>
+        <div id="clock">00:00:00 ZULU</div>
+        <div id="encryption-status" style="color:var(--accent)">AES-256-GCM</div>
+    </div>
+
+    <div class="theatre-grid">
+        <div class="recon-feeds">
+            <!-- Cam 1: Live HUD -->
+            <div class="feed-box">
+                <video id="webcam" autoplay playsinline muted></video>
+                <div class="hud-overlay"></div>
+                <div class="coords">LAT: 34.0522 | LONG: -118.2437</div>
+            </div>
+            <!-- Cam 2: Thermal Sim -->
+            <div class="feed-box">
+                <img src="https://images.unsplash.com" style="filter: invert(1) sepia(1) hue-rotate(180deg) saturate(5);">
+                <div class="hud-overlay"></div>
+                <div class="coords">THERMAL_RECON_NORTH</div>
+            </div>
+            <!-- Cam 3: Perimeter -->
+            <div class="feed-box">
+                <img src="https://images.unsplash.com">
+                <div class="hud-overlay"></div>
+                <div class="coords">BASE_PERIMETER_WEST</div>
+            </div>
+            <!-- Cam 4: Command Center -->
+            <div class="feed-box">
+                <img src="https://images.unsplash.com" style="filter: sepia(1) hue-rotate(60deg);">
+                <div class="hud-overlay"></div>
+                <div class="coords">SECURE_NODE_INTERIOR</div>
+            </div>
+        </div>
+        
+        <div class="intel-panel">
+            <div style="font-size:0.75rem; font-weight:bold; color:var(--military)">TARGETING COMPUTER</div>
+            <input type="text" class="target-input" placeholder="GRID COORDINATES / OBJECT_ID" onkeydown="runTargeting(event)">
+            <div id="intel-results" style="font-size:0.7rem; color:#9ca3af; line-height: 1.4;">
+                Awaiting mission data...
+            </div>
+            
+            <div style="margin-top:auto;">
+                <button class="nav-item" style="width:100%; border-color:var(--accent)" onclick="wipeNode()">PURGE NODE DATA</button>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- PROTOCOL ZERO (Lockdown) -->
+<div id="zero-overlay">
+    <div class="zero-box">
+        <h1 style="color:var(--danger); margin:0; letter-spacing:8px;">PROTOCOL: ZERO</h1>
+        <p style="color:#9ca3af; margin:10px 0;">UNAUTHORISED TERMINAL ACCESS | NODE ISOLATED</p>
+        <div id="pin-display" style="font-size: 4rem; color:var(--danger); letter-spacing:15px; margin:20px 0;">----</div>
+        <p style="color:var(--military); font-size: 0.8rem;">AUTHENTICATE OPERATOR PIN (1234)</p>
+    </div>
+</div>
+
+<audio id="siren" loop src="https://actions.google.com"></audio>
+
+<script>
+    let timeLeft = 30, isZero = false, pinBuffer = "";
+    const siren = document.getElementById('siren');
+
+    // 1. Camera Initialization
+    navigator.mediaDevices.getUserMedia({ video: true }).then(s => {
+        document.getElementById('webcam').srcObject = s;
+    }).catch(() => log("ERR: FEED_01_MALFUNCTION"));
+
+    // 2. Dead Man's Switch
+    function heartbeat() { if(!isZero) { timeLeft = 30; } }
+
+    setInterval(() => {
+        const now = new Date();
+        document.getElementById('clock').innerText = now.getUTCHours().toString().padStart(2,'0') + ":" + 
+                                                     now.getUTCMinutes().toString().padStart(2,'0') + ":" + 
+                                                     now.getUTCSeconds().toString().padStart(2,'0') + " ZULU";
+        if(!isZero) {
+            timeLeft--;
+            document.getElementById('idle-timer').innerText = `WATCHDOG: ${timeLeft}s`;
+            if(timeLeft <= 0) engageZero("TIMEOUT");
+        }
+    }, 1000);
+
+    // 3. Tactical Functions
+    function engageZero(reason = "MANUAL") {
+        isZero = true;
+        document.getElementById('zero-overlay').style.display = "flex";
+        siren.play();
+        log(`CRITICAL: PROTOCOL ZERO - SOURCE: ${reason}`);
+        window.addEventListener('keydown', handleAuth);
+    }
+
+    function handleAuth(e) {
+        if(!isZero) return;
+        if(e.key >= 0 && e.key <= 9 && pinBuffer.length < 4) {
+            pinBuffer += e.key;
+            document.getElementById('pin-display').innerText = "*".repeat(pinBuffer.length);
+        } else if(e.key === "Enter") {
+            if(pinBuffer === "1234") location.reload();
+            else { pinBuffer = ""; document.getElementById('pin-display').innerText = "----"; log("AUTH_FAILURE"); }
+        }
+    }
+
+    function runTargeting(e) {
+        if(e.key === 'Enter') {
+            const val = e.target.value;
+            log(`INTEL_QUERY: ${val}`);
+            document.getElementById('intel-results').innerHTML = `
+                <span style="color:var(--danger)">!! THREAT_DETECTED !!</span><br>
+                REF: ${val}<br>
+                CLASSIFICATION: CLASS_A_COMBATANT<br>
+                STATUS: ENEMY_INFANTRY_SQUAD<br>
+                ACTION: AWAITING ROE CONFIRMATION
+            `;
+            e.target.value = "";
+        }
+    }
+
+    function log(msg) {
+        const d = document.createElement('div');
+        d.innerText = `[${new Date().getUTCHours().toString().padStart(2,'0')}:${new Date().getUTCMinutes().toString().padStart(2,'0')}] ${msg}`;
+        document.getElementById('logs').prepend(d);
+    }
+
+    function wipeNode() { if(confirm("CONFIRM DATA PURGE?")) { log("DATA PURGED"); document.getElementById('logs').innerHTML = ""; } }
+</script>
+</body>
+</html>
